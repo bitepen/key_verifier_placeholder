@@ -27,6 +27,7 @@ jobs:
               package="com.google.android.verifier"
               android:versionCode="20000000"
               android:versionName="1.0">
+              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="37" />
               <application
                   android:label="Verifier"
                   android:hasCode="false" />
