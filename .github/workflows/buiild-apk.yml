@@ -1,0 +1,68 @@
+name: Build Empty APK
+
+on:
+  workflow_dispatch: # 支持在 GitHub 页面手动点击触发
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Environment & Build Tools
+        run: |
+          # 获取系统预装的最新 Android SDK 路径
+          BUILD_TOOLS_PATH=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          PLATFORM_JAR=$(ls -d $ANDROID_HOME/platforms/android-*/android.jar | sort -V | tail -n 1)
+          echo "BUILD_TOOLS=$BUILD_TOOLS_PATH" >> $GITHUB_ENV
+          echo "PLATFORM_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
+
+      - name: Generate AndroidManifest & Package APK
+        run: |
+          # 1. 生成最小化 AndroidManifest.xml
+          cat << 'EOF' > AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.google.android.verifier"
+              android:versionCode="20000000"
+              android:versionName="1.0">
+              <application
+                  android:label="Verifier"
+                  android:hasCode="false" />
+          </manifest>
+          EOF
+
+          # 2. 使用 aapt2 编译打包出未签名的 APK
+          $BUILD_TOOLS/aapt2 link \
+            -I "$PLATFORM_JAR" \
+            --manifest AndroidManifest.xml \
+            -o unaligned.apk
+
+          # 3. 对齐优化
+          $BUILD_TOOLS/zipalign -v -p 4 unaligned.apk aligned.apk
+
+          # 4. 生成临时签名并完成签名
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          $BUILD_TOOLS/apksigner sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out com.google.android.verifier.apk \
+            aligned.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: com.google.android.verifier-apk
+          path: com.google.android.verifier.apk
+          retention-days: 7
